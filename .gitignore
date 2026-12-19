@@ -1,0 +1,41 @@
+# Dependencies and build output
+node_modules/
+dist/
+*.tsbuildinfo
+coverage/
+.nyc_output/
+.cache/
+.npm-cache/
+
+# Optional third-party runtimes and private machine notes
+bin/
+/HANDOVER.md
+
+# Local environment and credentials (only a sanitized example may be committed)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Logs, temporary recordings, and device captures
+*.log
+*.tmp
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+*.mkv
+*.mp4
+headless_frame*.png
+screen_*.png
+dump_*.xml
+
+# Operating system and editor files
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/
+*.swp
+*.swo
