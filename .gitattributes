@@ -1,28 +1,32 @@
-# Normalize line endings for cross-platform contributors and CI.
+# Normalize line endings: LF in the repo, checkout native on Windows.
 * text=auto eol=lf
 
-# Explicit source / documentation text.
-*.ts   text eol=lf
-*.mjs  text eol=lf
-*.js   text eol=lf
-*.json text eol=lf
-*.md   text eol=lf
-*.yml  text eol=lf
-*.yaml text eol=lf
+# Explicit text types
+*.ts      text eol=lf
+*.mjs     text eol=lf
+*.js      text eol=lf
+*.json    text eol=lf
+*.md      text eol=lf
+*.yml     text eol=lf
+*.yaml    text eol=lf
+*.txt     text eol=lf
+LICENSE   text eol=lf
 
-# Windows-only scripts (none tracked today, kept for future safety).
-*.bat  text eol=crlf
-*.cmd  text eol=crlf
+# Binary types must never be converted or diffed as text.
+*.exe     binary
+*.dll     binary
+*.so      binary
+*.dylib   binary
+*.png     binary
+*.jpg     binary
+*.jpeg    binary
+*.gif     binary
+*.webp    binary
+*.ico     binary
+*.mkv     binary
+*.mp4     binary
+*.zip     binary
+scrcpy-server binary
 
-# Binary assets must never be converted or diffed as text.
-*.png  binary
-*.jpg  binary
-*.jpeg binary
-*.gif  binary
-*.ico  binary
-
-# Generated build output (not tracked; declared for clarity).
-dist/  linguist-generated=true
-
-# Keep the lockfile diffable rather than hidden.
-package-lock.json linguist-generated=false
+# Keep lockfile diffs reviewable but generated.
+package-lock.json text eol=lf diff linguist-generated=false

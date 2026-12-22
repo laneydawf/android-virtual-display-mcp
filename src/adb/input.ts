@@ -1,22 +1,5 @@
 import { AdbClient } from "./client.js";
 
-/**
- * Escape a text payload so it stays literal inside a POSIX shell double-quoted
- * string that is itself passed to `adb shell` (i.e. a second layer of shell).
- *
- * The remote shell re-parses the string, so `$`, backtick, backslash and the
- * double quote must be escaped to prevent command/parameter expansion. A space
- * is emitted as `%s`, the only portable placeholder for `input text`.
- */
-export function escapeInputText(text: string): string {
-  return escapeDoubleQuoted(text.replace(/ /g, "%s"));
-}
-
-/** Escape a literal shell argument without changing clipboard spaces. */
-export function escapeDoubleQuoted(text: string): string {
-  return text.replace(/[\\"$`]/g, "\\$&");
-}
-
 export const KEYCODE_MAP: Record<string, number> = {
   HOME: 3,
   BACK: 4,
@@ -57,7 +40,7 @@ export class InputManager {
   public async tap(displayId: number, x: number, y: number): Promise<string> {
     await this.adb.ensureDevice();
     const cmd = `input -d ${displayId} tap ${Math.round(x)} ${Math.round(y)}`;
-    await this.adb.rootShell(cmd);
+    await this.adb.fastInput(cmd);
     return `Tapped at (${x}, ${y}) on display ${displayId}`;
   }
 
@@ -66,7 +49,7 @@ export class InputManager {
    */
   public async doubleTap(displayId: number, x: number, y: number): Promise<string> {
     await this.tap(displayId, x, y);
-    await new Promise((r) => setTimeout(r, 120));
+    await new Promise((r) => setTimeout(r, 100));
     await this.tap(displayId, x, y);
     return `Double tapped at (${x}, ${y}) on display ${displayId}`;
   }
@@ -84,35 +67,34 @@ export class InputManager {
   ): Promise<string> {
     await this.adb.ensureDevice();
     const cmd = `input -d ${displayId} swipe ${Math.round(x1)} ${Math.round(y1)} ${Math.round(x2)} ${Math.round(y2)} ${durationMs}`;
-    await this.adb.rootShell(cmd);
+    await this.adb.fastInput(cmd);
     return `Swiped from (${x1}, ${y1}) to (${x2}, ${y2}) [${durationMs}ms] on display ${displayId}`;
   }
 
   /**
+   * Escape text safely for double-quoted POSIX shell arguments.
+   */
+  private escapeDoubleQuoted(value: string): string {
+    return value.replace(/[\\"$`]/g, "\\$&");
+  }
+
+  /**
    * Type text into focused input field on the specified display.
+   * Routes via clipboard paste to completely prevent soft keyboard (IME) composition popups.
    */
   public async inputText(displayId: number, text: string): Promise<string> {
     await this.adb.ensureDevice();
 
-    const isPureAscii = /^[\x20-\x7E]*$/.test(text);
-
-    if (isPureAscii) {
-      const formatted = escapeInputText(text);
-      const cmd = `input -d ${displayId} text "${formatted}"`;
-      await this.adb.rootShell(cmd);
-      return `Typed text "${text}" into display ${displayId}`;
-    } else {
-      try {
-        const safeText = escapeDoubleQuoted(text);
-        await this.adb.rootShell(`cmd clipboard set "${safeText}"`);
-        await new Promise((r) => setTimeout(r, 100));
-        await this.pressKey(displayId, 279);
-        return `Pasted UTF-8 text "${text}" via clipboard on display ${displayId}`;
-      } catch {
-        const formatted = escapeInputText(text);
-        await this.adb.rootShell(`input -d ${displayId} text "${formatted}"`);
-        return `Sent text "${text}" to display ${displayId}`;
-      }
+    try {
+      const safeText = this.escapeDoubleQuoted(text);
+      await this.adb.rootShell(`cmd clipboard set "${safeText}"`);
+      await new Promise((r) => setTimeout(r, 80));
+      await this.pressKey(displayId, 279); // PASTE keycode
+      return `Pasted text "${text}" via clipboard on display ${displayId}`;
+    } catch {
+      const formatted = this.escapeDoubleQuoted(text.replace(/ /g, "%s"));
+      await this.adb.fastInput(`input -d ${displayId} text "${formatted}"`);
+      return `Sent text "${text}" to display ${displayId}`;
     }
   }
 
@@ -134,7 +116,7 @@ export class InputManager {
     }
 
     const cmd = `input -d ${displayId} keyevent ${keyCode}`;
-    await this.adb.rootShell(cmd);
+    await this.adb.fastInput(cmd);
     return `Sent keycode ${keyCode} to display ${displayId}`;
   }
 }

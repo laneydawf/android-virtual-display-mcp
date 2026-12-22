@@ -12,7 +12,7 @@ const root = fileURLToPath(new URL("../", import.meta.url));
 const pkg = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8"));
 const isV2 = pkg.name === "adb-ai-virtual-display-mcp-v2";
 const expectedName = isV2 ? "adb-ai-virtual-display-v2" : "android-virtual-display-mcp";
-const expectedToolCount = isV2 ? 13 : 19;
+const expectedToolCount = isV2 ? 13 : 21;
 const temporaryRoot = path.resolve(tmpdir());
 const scratch = mkdtempSync(path.join(temporaryRoot, "avd-mcp-stdio-"));
 const descriptors = [];

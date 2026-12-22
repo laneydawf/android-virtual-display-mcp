@@ -1,8 +1,20 @@
-import { execFile, spawn } from "node:child_process";
+import { execFile, spawn, ChildProcess } from "node:child_process";
 import { promisify } from "node:util";
 import { Buffer } from "node:buffer";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 const execFileAsync = promisify(execFile);
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const BUNDLED_ADB = path.resolve(
+  __dirname,
+  process.platform === "win32" ? "../../bin/adb.exe" : "../../bin/adb"
+);
+
+export const DEFAULT_ADB_PATH =
+  process.env.ADB_PATH || (fs.existsSync(BUNDLED_ADB) ? BUNDLED_ADB : "adb");
 
 export interface DeviceInfo {
   serial: string;
@@ -16,11 +28,9 @@ export class AdbClient {
   private adbPath: string;
   private currentSerial?: string;
   private hasRoot: boolean | null = null;
+  private persistentShell?: ChildProcess;
 
-  constructor(
-    adbPath = process.env.ADB_PATH || "adb",
-    serial = process.env.ADB_DEVICE_SERIAL
-  ) {
+  constructor(adbPath = DEFAULT_ADB_PATH, serial?: string) {
     this.adbPath = adbPath;
     this.currentSerial = serial;
   }
@@ -28,10 +38,15 @@ export class AdbClient {
   public setSerial(serial?: string) {
     this.currentSerial = serial;
     this.hasRoot = null;
+    this.closePersistentShell();
   }
 
   public getSerial(): string | undefined {
     return this.currentSerial;
+  }
+
+  public getAdbPath(): string {
+    return this.adbPath;
   }
 
   private buildArgs(args: string[]): string[] {
@@ -42,14 +57,14 @@ export class AdbClient {
   }
 
   /**
-   * Execute an adb command and return trimmed stdout string.
+   * Standard text command execution.
    */
   public async exec(args: string[]): Promise<string> {
     const fullArgs = this.buildArgs(args);
     try {
       const { stdout } = await execFileAsync(this.adbPath, fullArgs, {
         encoding: "utf-8",
-        maxBuffer: 20 * 1024 * 1024,
+        maxBuffer: 30 * 1024 * 1024,
       });
       return stdout.trim();
     } catch (err: any) {
@@ -59,15 +74,77 @@ export class AdbClient {
   }
 
   /**
-   * Execute an adb shell command.
+   * Binary command execution (used for streaming screencap bytes).
    */
+  public async execBinary(args: string[]): Promise<Buffer> {
+    const fullArgs = this.buildArgs(args);
+    try {
+      const { stdout } = await execFileAsync(this.adbPath, fullArgs, {
+        encoding: "buffer",
+        maxBuffer: 50 * 1024 * 1024,
+      });
+      return stdout as Buffer;
+    } catch (err: any) {
+      const stderr = err.stderr ? err.stderr.toString("utf-8").trim() : "";
+      throw new Error(`ADB binary command failed: adb ${fullArgs.join(" ")}\n${stderr || err.message}`);
+    }
+  }
+
   public async shell(command: string): Promise<string> {
     return this.exec(["shell", command]);
   }
 
   /**
-   * Check if root (su) is available on the device.
+   * Fast root or normal shell execution.
    */
+  public async rootShell(command: string): Promise<string> {
+    const isRoot = await this.checkRoot();
+    if (isRoot) {
+      const escaped = command.replace(/'/g, "'\\''");
+      return this.shell(`su -c '${escaped}'`);
+    }
+    return this.shell(command);
+  }
+
+  /**
+   * Fast-path injection for touch/input via interactive persistent shell.
+   * Avoids the ~200ms process startup latency on repeated taps.
+   */
+  public async fastInput(command: string): Promise<void> {
+    const isRoot = await this.checkRoot();
+    const cmdToRun = isRoot ? `su -c '${command.replace(/'/g, "'\\''")}'` : command;
+
+    if (!this.persistentShell || this.persistentShell.killed || this.persistentShell.exitCode !== null) {
+      await this.ensureDevice();
+      const args = this.buildArgs(["shell"]);
+      this.persistentShell = spawn(this.adbPath, args);
+      this.persistentShell.on("error", () => {
+        this.persistentShell = undefined;
+      });
+      this.persistentShell.on("close", () => {
+        this.persistentShell = undefined;
+      });
+    }
+
+    if (this.persistentShell.stdin?.writable) {
+      this.persistentShell.stdin.write(`${cmdToRun}\n`);
+    } else {
+      await this.rootShell(command);
+    }
+  }
+
+  public closePersistentShell() {
+    if (this.persistentShell) {
+      try {
+        this.persistentShell.stdin?.write("exit\n");
+        this.persistentShell.kill();
+      } catch {
+        // ignore
+      }
+      this.persistentShell = undefined;
+    }
+  }
+
   public async checkRoot(): Promise<boolean> {
     if (this.hasRoot !== null) {
       return this.hasRoot;
@@ -81,54 +158,6 @@ export class AdbClient {
     return this.hasRoot;
   }
 
-  /**
-   * Execute a command with root privileges if available, else normal shell.
-   */
-  public async rootShell(command: string): Promise<string> {
-    const isRoot = await this.checkRoot();
-    if (isRoot) {
-      const escaped = command.replace(/'/g, "'\\''");
-      return this.shell(`su -c '${escaped}'`);
-    }
-    return this.shell(command);
-  }
-
-  /**
-   * Execute adb command and return raw Buffer.
-   */
-  public async execBinary(args: string[]): Promise<Buffer> {
-    const fullArgs = this.buildArgs(args);
-    return new Promise<Buffer>((resolve, reject) => {
-      const proc = spawn(this.adbPath, fullArgs);
-      const chunks: Buffer[] = [];
-      const errorChunks: Buffer[] = [];
-
-      proc.stdout.on("data", (chunk: Buffer) => {
-        chunks.push(chunk);
-      });
-
-      proc.stderr.on("data", (chunk: Buffer) => {
-        errorChunks.push(chunk);
-      });
-
-      proc.on("error", (err: Error) => {
-        reject(err);
-      });
-
-      proc.on("close", (code: number | null) => {
-        if (code === 0) {
-          resolve(Buffer.concat(chunks));
-        } else {
-          const stderr = Buffer.concat(errorChunks).toString("utf-8");
-          reject(new Error(`ADB command failed with exit code ${code}: adb ${fullArgs.join(" ")}\n${stderr}`));
-        }
-      });
-    });
-  }
-
-  /**
-   * List connected devices.
-   */
   public async getConnectedDevices(): Promise<DeviceInfo[]> {
     const output = await this.exec(["devices", "-l"]);
     const lines = output.split(/\r?\n/).slice(1);
@@ -157,27 +186,34 @@ export class AdbClient {
     return devices;
   }
 
-  /**
-   * Ensure a device is available.
-   */
   public async ensureDevice(): Promise<string> {
     if (this.currentSerial) {
       return this.currentSerial;
     }
-    const devices = await this.getConnectedDevices();
-    const authorized = devices.filter((d) => d.state === "device");
+    let devices = await this.getConnectedDevices();
+    let authorized = devices.filter((d) => d.state === "device");
 
     if (authorized.length === 0) {
-      throw new Error("No authorized Android devices found via ADB. Please connect a device with USB/Wireless Debugging enabled.");
+      const targetToConnect =
+        process.env.ADB_DEVICE ||
+        process.env.ANDROID_SERIAL ||
+        process.env.ADB_DEVICE_SERIAL;
+      if (targetToConnect) {
+        try {
+          await this.exec(["connect", targetToConnect]);
+          devices = await this.getConnectedDevices();
+          authorized = devices.filter((d) => d.state === "device");
+        } catch {
+          // ignore
+        }
+      }
     }
 
-    if (authorized.length === 1) {
-      this.currentSerial = authorized[0].serial;
-      return this.currentSerial;
+    if (authorized.length === 0) {
+      throw new Error("No authorized Android devices found via ADB. Please connect a device via USB or Wireless Debugging.");
     }
 
-    throw new Error(
-      `Multiple devices detected (${authorized.map((d) => d.serial).join(", ")}). Please select one using select_device.`
-    );
+    this.currentSerial = authorized[0].serial;
+    return this.currentSerial;
   }
 }

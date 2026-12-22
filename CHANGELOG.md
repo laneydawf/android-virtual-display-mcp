@@ -1,48 +1,37 @@
 # Changelog
 
-All notable changes to this project are documented in this file.
+All notable changes to this project are documented here.
+This project adheres to [Semantic Versioning](https://semver.org/).
 
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
-and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+## [2.0.0]
 
-## [Unreleased]
-
-### Removed
-- Removed the `overlay_display_devices` mode (`create_ai_display`, `destroy_ai_display`,
-  `createOverlayDisplay`, `destroyOverlayDisplay`, and `resolveTargetDisplay`) because system
-  overlay displays draw a floating window on the physical main screen, conflicting with the
-  off-screen design goal.
-- Removed `Overlay` / `叠加视图` matching from `UiManager.resolveSfDisplayId()`.
-- The MCP tool surface is now 19 tools focused on off-screen `scrcpy` + `ffmpeg` virtual displays.
+Public, curated release of the v2 off-screen virtual display MCP server.
 
 ### Added
-- Device-free MCP protocol smoke test (`scripts/smoke-mcp.mjs`) and a shell
-  escaping regression check (`scripts/escape-check.mjs`), wired into `npm test`.
-- GitHub Actions CI: `npm ci`, typecheck, build, escaping check, and smoke test.
-- `CONTRIBUTING.md`, `SECURITY.md`, `CHANGELOG.md`, `.gitattributes`,
-  `.editorconfig`.
+- MCP server (`adb-ai-virtual-display-mcp-v2`) with 13 tools: `start_headless_app`,
+  `get_headless_screen`, `get_app_notifications`, `interact_notification`, `tap`, `swipe`,
+  `input_text`, `press_key`, `stop_headless_display`, `get_system_health`, `list_devices`,
+  `select_device`, `stop_app`.
+- Off-screen `VirtualDisplay` via `scrcpy --new-display`, with in-memory SurfaceFlinger capture
+  (`screencap -d <sfId> -p`).
+- Clipboard-paste UTF-8/CJK text input (`cmd clipboard set` + `KEYCODE_PASTE`).
+- Notification aggregation and click/dismiss.
+- Headless CPU / process / battery / thermal diagnostics.
+- No-device tests: in-memory MCP handshake, actual stdio CLI initialize/tool-list fixture,
+  and six exact mock-command checks for notification-key escaping.
+- GitHub Actions CI: Windows/Linux × Node 22/24; `npm ci --ignore-scripts`, typecheck, build and tests.
+- Project docs: `README.md`, `README_EN.md`, `ARCHITECTURE.md`, `CONTRIBUTING.md`, `SECURITY.md`,
+  `MAINTAINING.md`, `LICENSE` (MIT), `.gitignore`, `.gitattributes`, `.editorconfig`.
 
-### Changed
-- `src/tools.ts` now exposes a `createServer()` factory so the smoke test can
-  drive the exact same MCP tool surface over an in-memory transport.
-- Package metadata and lockfile identity match the project; unsupported placeholder
-  repository URLs and empty author metadata are omitted until a real remote is known.
-- Both CI platforms use Node 22/24 and locked dependencies without install-time scripts.
-- Added a real stdio entry-point fixture and regressions that import the actual compiled
-  input manager; clipboard spaces remain literal rather than becoming `%s`.
+### Security
+- Notification keys are shell-escaped before being interpolated into `cmd notification dismiss` and
+  `cmd statusbar click-notification`.
 
-### Fixed
-- `input_text` shell escaping now neutralizes `$`, backticks, and backslashes (in
-  addition to spaces and double quotes) before sending text through `adb shell`,
-  preventing unintended shell expansion on ordinary ASCII input.
-
-### Documented
-- README/SECURITY/ARCHITECTURE now describe real runtime prerequisites,
-  permission/root behavior, device-side state changes, privacy risks, and the v1
-  display-routing limitations (main-display fallback, transient main-display
-  appearance on `launch_app`, screenshot/UI-dump fallbacks).
-
-## [1.2.0]
-
-Baseline release used as the starting point for the public repository cleanup.
-Provides both display modes (Native Overlay and Truly Headless) with 21 MCP tools.
+### Known limitations (documented, not fixed in this release)
+- Main-screen protection is partial: an explicit `display_id` (including `0`) is honored.
+- `start_headless_app` sets `show_ime_with_hard_keyboard 0` and does not restore it.
+- The scrcpy recording sink uses a fixed temp path, causing concurrent-instance contention and disk
+  writes; screen capture itself is in-memory.
+- `dumpsys`-based parsing of SurfaceFlinger/logical display IDs and notifications is OS-version
+  dependent.
+- No automated tests exercise real adb/scrcpy/device input paths.

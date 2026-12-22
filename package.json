@@ -1,37 +1,29 @@
 {
-  "name": "android-virtual-display-mcp",
-  "version": "1.2.0",
-  "description": "MCP server for Android off-screen virtual displays over ADB with scrcpy and FFmpeg.",
+  "name": "adb-ai-virtual-display-mcp-v2",
+  "version": "2.0.0",
+  "description": "Headless Android virtual-display MCP server using ADB, scrcpy and SurfaceFlinger screenshots.",
   "main": "dist/index.js",
   "type": "module",
+  "bin": {
+    "android-virtual-display-mcp": "dist/index.js",
+    "adb-ai-virtual-display-mcp-v2": "dist/index.js"
+  },
+  "files": ["dist", "README.md", "README_EN.md", "ARCHITECTURE.md", "SECURITY.md", "CHANGELOG.md", "LICENSE"],
   "engines": {
     "node": ">=22"
   },
-  "bin": {
-    "android-virtual-display-mcp": "dist/index.js",
-    "adb-ai-virtual-display-mcp": "dist/index.js"
-  },
-  "files": [
-    "dist",
-    "README.md",
-    "README_EN.md",
-    "ARCHITECTURE.md",
-    "SECURITY.md",
-    "LICENSE",
-    "CHANGELOG.md"
-  ],
   "scripts": {
     "build": "tsc",
+    "clean": "node scripts/clean.mjs",
     "typecheck": "tsc --noEmit",
-    "check:escape": "node scripts/escape-check.mjs",
-    "smoke": "node scripts/smoke-mcp.mjs",
+    "smoke": "node scripts/smoke-test.mjs",
     "smoke:stdio": "node scripts/smoke-stdio.mjs",
-    "test": "npm run typecheck && npm run build && npm run check:escape && npm run smoke && npm run smoke:stdio",
+    "test": "node scripts/smoke-test.mjs && node scripts/smoke-stdio.mjs && node tests/notification-escape.test.mjs",
     "prepack": "npm run build",
     "dev": "tsx src/index.ts",
     "start": "node dist/index.js"
   },
-  "keywords": ["mcp", "model-context-protocol", "adb", "android", "virtual-display", "headless", "scrcpy", "ai-agent"],
+  "keywords": ["mcp", "model-context-protocol", "adb", "android", "headless", "virtual-display", "scrcpy", "surfaceflinger", "ai-agent"],
   "license": "MIT",
   "repository": {
     "type": "git",

@@ -9,7 +9,14 @@ indent_style = space
 indent_size = 2
 
 [*.md]
+# Trailing whitespace can be meaningful in Markdown (hard line breaks).
 trim_trailing_whitespace = false
 
 [*.{yml,yaml}]
+indent_size = 2
+
+[*.{json,jsonc}]
+indent_size = 2
+
+[*.{mjs,cjs,js,ts}]
 indent_size = 2

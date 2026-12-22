@@ -1,64 +1,55 @@
 # Contributing
 
-Thanks for taking the time to improve `android-virtual-display-mcp`. This guide
-covers the local workflow and the checks CI runs, so contributions land cleanly.
+Thanks for your interest in improving **adb-ai-virtual-display-mcp-v2**.
 
 ## Ground rules
 
-- Open an issue before starting a large change so the approach can be agreed.
-- Keep changes focused. This server deliberately implements its features with
-  standard `adb`, `scrcpy`, and `ffmpeg` binaries.
-  Do not add heavyweight runtime dependencies or vendor third-party binaries
-  into the repository.
-- This server uses off-screen virtual displays (`scrcpy --new-display`) rather
-  than `overlay_display_devices` windows on the physical main screen. Preserve
-  existing tool names and parameter shapes: MCP clients bind to them.
-- Never commit secrets, device dumps, recorded streams, screenshots, or files
-  that came from a real phone.
+- **Do not commit third-party binaries** (adb, scrcpy, scrcpy-server, DLLs) or personal
+  device/config artifacts. `bin/`, `dist/`, `node_modules/` are ignored on purpose.
+- **Do not include personal or machine-specific information** in issues, commits, or docs
+  (paths like `C:\Users\<name>\...`, global MCP config contents, device serials, screenshots of
+  private data).
+- Keep changes **minimal and focused**, especially in `src/`. This project is a curated tool, not a
+  general framework.
 
-## Requirements
+## Development setup
 
-- Node.js `>= 22` (matches `engines` in `package.json` and CI).
-- npm (the repository ships a `package-lock.json`; CI uses `npm ci`).
-
-## Local workflow
+Requirements: Node.js >= 22, npm, and (for real usage) adb + scrcpy 3.x. You do **not** need a device
+to build, type-check, or run the tests.
 
 ```bash
-npm ci            # install exactly the locked dependency tree
-npm run typecheck # tsc --noEmit
-npm run build     # tsc -> dist/
-npm run check:escape
-npm run smoke     # device-free MCP protocol handshake + tools/list
+npm ci
+npm run typecheck      # tsc --noEmit
+npm run build          # emit dist/
+npm test               # no-device MCP smoke test + notification-escape regression
 ```
 
-`npm test` runs typechecking, compilation, real-implementation escaping regressions,
-the in-memory MCP handshake, and the actual stdio CLI fixture. Neither protocol test
-invokes a device tool. The tests assert the 19-tool surface and server identity/version.
-Update the expected lists and CLI fixture if you intentionally change the tool surface.
-CI uses `npm ci --ignore-scripts` on Windows/Linux with Node 22 and 24.
+The test suite is intentionally **device-free**: it exercises an in-memory MCP handshake,
+the actual stdio CLI entry, and pure logic using a fake ADB client. CI is configured for
+Windows/Linux × Node 22/24 and uses `npm ci --ignore-scripts`. Do not require a phone,
+adb, or scrcpy for tests.
 
-## Code style
+## Pull request checklist
 
-- TypeScript, ES modules, `strict` mode.
-- Keep `src/adb/*` focused on the ADB/scrcpy boundary; keep tool registration in
-  `src/tools.ts`.
-- Prefer small, well-named helpers over inlining logic in tool handlers.
+- [ ] `npm ci && npm run typecheck && npm run build && npm test` all pass locally.
+- [ ] No third-party binaries, `node_modules/`, or `dist/` added to Git.
+- [ ] No secrets, personal paths, device serials, or config contents added.
+- [ ] Docs updated if behavior/requirements changed (README, README_EN, ARCHITECTURE, CHANGELOG).
+- [ ] Commit messages are clear and describe the "why".
 
-## Manual testing against a device
+## Coding style
 
-Device testing is expected for behavior changes but is not part of CI (CI has no
-Android device). Describe in your pull request which device, Android version,
-and ROM you tested on, and which mode(s) you exercised. Attach logs with secrets
-removed.
+- TypeScript, ES modules (`"type": "module"`, `NodeNext`).
+- Prefer small, well-named functions; keep the tool handlers in `src/tools.ts` thin.
+- Shell commands built from external strings (e.g. notification keys, text) **must be escaped**
+  before interpolation. See `escapeDoubleQuoted` in `src/adb/input.ts` and `src/adb/notification.ts`.
+- All file edits should be made with an editor/agent that preserves UTF-8; line endings are
+  normalized by `.gitattributes` and `.editorconfig`.
 
-## Pull requests
+## Reporting bugs / requesting features
 
-- Reference the issue you are fixing.
-- Describe the behavior change and any user-visible impact (especially anything
-  that can affect the physical main display — see the limitations in the README).
-- Make sure `npm test` passes and that `dist/` is not committed.
+Open an issue with: what you expected, what happened, your OS + Node version, scrcpy/adb versions,
+and the **Android model + OS version** if relevant. **Redact** device serials, personal paths, and
+any notification content.
 
-## License
-
-By contributing you agree that your contributions are licensed under the
-project's [MIT License](LICENSE).
+For security issues, follow [SECURITY.md](SECURITY.md) instead of opening a public issue.

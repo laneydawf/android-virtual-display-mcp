@@ -1,71 +1,44 @@
 # Security Policy
 
-`android-virtual-display-mcp` controls a physical Android device through ADB. It
-is a power tool: anything this server can do, a misconfigured or malicious MCP
-client using it can also do. Please read this page before exposing the server to
-an AI agent.
+## Scope and threat model
 
-## Threat model in one paragraph
+This project executes ADB commands against a **real Android device** and can start apps, inject
+input, change device settings, read notifications (unredacted), read the clipboard, and capture the
+screen. Treat it as a privileged local tool.
 
-The server spawns local `adb`, `scrcpy`, and `ffmpeg` processes using the
-credentials and authorization of the account that launched it. There is no dedicated
-package-install tool, but the process is not a security sandbox. It can read screens,
-dump UI trees, inject taps/text, start and stop apps, read notifications and battery/CPU
-state. Treat MCP clients and command arguments
-as trusted; this cleanup does not harden every shell-command construction path. If a device is rooted, many operations are executed as `root`. Treat
-the MCP server process as having the same power over the phone as an interactive
-`adb shell` on that host.
+Key security-relevant properties (see also the "Security & Privacy" section of the README):
 
-## What the server changes on the device
+- **Main-screen protection is partial.** Input tools refuse **implicit** routing to `Display 0`, but
+  an **explicit** `display_id` (including `0`) is honored. Do not pass arbitrary `display_id`s.
+- **Only selected command fields are hardened.** Pasted text and notification keys are escaped
+  before interpolation; other command-building paths are not audited for adversarial arguments.
+  This server is not a security sandbox or privilege boundary: trust every MCP caller and all
+  arguments. New shell commands embedding external data must validate and escape it.
+- **Capture and notification data leave the device** (Base64 to your MCP client, potentially to a
+  model provider). Use only in trusted environments and on devices you are authorized to operate.
+- **Root, when present, increases impact**: some commands run via `su -c`.
 
-Be aware that some tool calls change device state and are not fully reverted:
+## Supported versions
 
-- `input_text` may place text on the system clipboard when non-ASCII input is
-  used, so clipboard contents can be observed by other apps until overwritten.
-- `stop_app` force-stops other applications, which can discard their unsaved
-  state.
-- Notification reads use `dumpsys notification --noredact`; this can expose
-  notification text that is normally redacted from the UI.
-
-## Known v1 display-routing limitations that carry privacy/UX risk
-
-These are documented behavior, not bugs to be exploited silently:
-
-- Any input or capture tool called **before** a virtual display exists (or
-  selected) falls back to physical display `0`, i.e. the user's primary screen.
-  This means taps, text input, screenshots, and UI dumps can affect or read the
-  main screen.
-- `launch_app` normally starts the app and then moves the task to the target
-  display; the app can therefore appear briefly on the main display.
-- `get_screen_view` / screenshot has a file-based fallback that, if the
-  display-targeted capture fails, can fall back to capturing the default display.
-- `dump_ui_hierarchy` may ignore the display argument on some ROMs and dump the
-  default display.
-
-See the README "Known limitations" section for the user-facing description.
+Only the latest `v2.x` on `main` is supported with security fixes.
 
 ## Reporting a vulnerability
 
-Please **do not** open a public issue for a security problem. Instead, report it
-privately through the repository's security advisory feature (GitHub "Report a
-vulnerability") or by contacting the maintainers listed in the repository
-metadata. Include:
+Please **do not open a public issue** for security problems. Instead, contact the maintainers
+privately (for example, via the repository's private security-advisory channel or a private message
+to the maintainer). Include:
 
-- affected version,
-- device / Android version / ROM if relevant,
-- a minimal reproduction,
-- the impact you believe it has.
+- a description of the issue and its impact,
+- steps to reproduce (redacting device serials, personal paths, and notification content),
+- affected version/commit and environment (OS, Node, adb/scrcpy versions).
 
-Repository owners should enable private vulnerability reporting after creating the GitHub
-repository and provide a private contact route. No response-time SLA is implied by this template.
+Repository owners should enable GitHub private vulnerability reporting and provide a private
+contact route after repository creation. This template does not promise a response-time SLA.
 
-## Hardening recommendations for users
+## Out of scope
 
-- Run the MCP server only on a host you trust; do not expose stdio to untrusted
-  clients.
-- Prefer a spare or dedicated device for AI automation rather than your primary
-  phone.
-- Use wireless debugging only on trusted networks.
-- Understand that a rooted device raises the impact of every operation.
-- Start a headless virtual display or select a display ID explicitly before issuing input or capture
-  tools, so operations do not fall back to the main screen.
+- Issues that require physical access to an already-unlocked, rooted device with ADB authorized.
+- Vulnerabilities in third-party components (adb, scrcpy, Android platform) — report those upstream.
+- The known, documented limitations (e.g. explicit `display_id: 0` operating the main screen, the
+  IME setting not being restored, temp mkv contention). These are documented behavior, not
+  vulnerabilities, unless they lead to an unintended privilege or data boundary crossing.
